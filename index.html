@@ -1,0 +1,369 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bag Organizer with Firestore + Logout</title>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+    import {
+      getFirestore,
+      doc,
+      getDoc,
+      setDoc,
+    } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+    const firebaseConfig = {
+      apiKey: "AIzaSyCVaEn62-ORVIWmFgo6LyuqCl4OSJA0QZA",
+      authDomain: "bag-organizer.firebaseapp.com",
+      projectId: "bag-organizer",
+      storageBucket: "bag-organizer.firebasestorage.app",
+      messagingSenderId: "799020678807",
+      appId: "1:799020678807:web:159d1935366c809f43b3d2",
+      measurementId: "G-VCDB3SSWCE"
+    };
+
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+
+    let userPin = null;
+    let bagData = [];
+
+    const pinForm = document.getElementById("pinForm");
+    const pinInput = document.getElementById("pinInput");
+    const loginContainer = document.getElementById("loginContainer");
+    const appContainer = document.getElementById("appContainer");
+    const container = document.getElementById("bag-list");
+    const modal = document.getElementById("modal");
+    const modalId = document.getElementById("modal-id");
+    const modalTitle = document.getElementById("modal-title");
+    const modalDesc = document.getElementById("modal-description");
+    const modalColor = document.getElementById("modal-color");
+    const saveBtn = document.getElementById("saveBtn");
+    const cancelBtn = document.getElementById("cancelBtn");
+    const addCardBtn = document.getElementById("addCardBtn");
+    const searchInput = document.getElementById("search");
+    const logoutBtn = document.getElementById("logoutBtn");
+
+    let editIndex = null;
+
+    async function loadBags() {
+      if (!userPin) return;
+      const userDocRef = doc(db, "users", userPin);
+      const userDocSnap = await getDoc(userDocRef);
+
+      if (userDocSnap.exists()) {
+        bagData = userDocSnap.data().bags || [];
+        renderBags(bagData);
+      } else {
+        // Ask user if they want to create new account
+        const createNew = confirm("PIN not found. Create new account?");
+        if (createNew) {
+          bagData = [];
+          await setDoc(userDocRef, { bags: [] });
+          renderBags(bagData);
+        } else {
+          logout(); // back to login screen
+        }
+      }
+    }
+
+    async function saveBagsToFirestore() {
+      if (!userPin) return;
+      const userDocRef = doc(db, "users", userPin);
+      await setDoc(userDocRef, { bags: bagData });
+    }
+
+    function renderBags(list) {
+      container.innerHTML = "";
+      list.forEach((bag, index) => {
+        const div = document.createElement("div");
+        div.className =
+          "bg-white rounded-2xl shadow-md p-6 relative transition hover:scale-[1.02] hover:shadow-lg duration-300";
+
+        div.innerHTML = `
+          <div class="flex justify-between items-start">
+            <div class="text-3xl font-extrabold ${bag.color} text-white w-14 h-14 rounded-full flex items-center justify-center shadow-md">${bag.id}</div>
+            <div class="relative inline-block text-left">
+              <button class="dot-btn text-gray-500 hover:text-gray-800 focus:outline-none" data-index="${index}">⋮</button>
+              <div class="dropdown-menu hidden absolute right-0 mt-2 w-24 bg-white rounded shadow z-10">
+                <button class="edit-btn block w-full text-left px-4 py-2 text-sm hover:bg-gray-100" data-index="${index}">Edit</button>
+                <button class="delete-btn block w-full text-left px-4 py-2 text-sm text-red-600 hover:bg-red-50" data-index="${index}">Delete</button>
+              </div>
+            </div>
+          </div>
+          <h2 class="text-2xl font-bold text-gray-800 mt-3">${bag.title}</h2>
+          <p class="text-base text-gray-600 leading-relaxed">${bag.description}</p>
+        `;
+
+        container.appendChild(div);
+      });
+
+      setupDropdownListeners();
+    }
+
+    function setupDropdownListeners() {
+      document.querySelectorAll(".dot-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          const allMenus = document.querySelectorAll(".dropdown-menu");
+          allMenus.forEach((menu) => menu.classList.add("hidden"));
+          const menu = btn.nextElementSibling;
+          menu.classList.toggle("hidden");
+        });
+      });
+
+      document.querySelectorAll(".edit-btn").forEach((btn) => {
+        btn.addEventListener("click", () => {
+          editIndex = btn.dataset.index;
+          const bag = bagData[editIndex];
+          modalId.value = bag.id;
+          modalTitle.value = bag.title;
+          modalDesc.value = bag.description;
+          modalColor.value = bag.color;
+          modal.classList.remove("hidden");
+          hideAllDropdowns();
+        });
+      });
+
+      document.querySelectorAll(".delete-btn").forEach((btn) => {
+        btn.addEventListener("click", async () => {
+          const index = btn.dataset.index;
+          bagData.splice(index, 1);
+          await saveBagsToFirestore();
+          renderBags(bagData);
+        });
+      });
+    }
+
+    function hideAllDropdowns() {
+      document.querySelectorAll(".dropdown-menu").forEach((menu) => {
+        menu.classList.add("hidden");
+      });
+    }
+
+    saveBtn.addEventListener("click", async () => {
+      const newBag = {
+        id: modalId.value,
+        title: modalTitle.value,
+        description: modalDesc.value,
+        color: modalColor.value,
+      };
+
+      if (editIndex !== null) {
+        bagData[editIndex] = newBag;
+        editIndex = null;
+      } else {
+        bagData.push(newBag);
+      }
+
+      modal.classList.add("hidden");
+      await saveBagsToFirestore();
+      renderBags(bagData);
+    });
+
+    cancelBtn.addEventListener("click", () => {
+      modal.classList.add("hidden");
+      editIndex = null;
+    });
+
+    addCardBtn.addEventListener("click", () => {
+      editIndex = null;
+      modalId.value = "";
+      modalTitle.value = "";
+      modalDesc.value = "";
+      modalColor.value = "bg-yellow-400";
+      modal.classList.remove("hidden");
+    });
+
+    searchInput.addEventListener("input", (e) => {
+      const keyword = e.target.value.toLowerCase();
+      const filtered = bagData.filter(
+        (bag) =>
+          bag.title.toLowerCase().includes(keyword) ||
+          bag.description.toLowerCase().includes(keyword)
+      );
+      renderBags(filtered);
+    });
+
+    document.addEventListener("click", (e) => {
+      if (
+        !e.target.closest(".dot-btn") &&
+        !e.target.closest(".dropdown-menu")
+      ) {
+        hideAllDropdowns();
+      }
+    });
+
+    // Logout function
+    function logout() {
+      localStorage.removeItem("bagOrganizerPin");
+      userPin = null;
+      bagData = [];
+      loginContainer.style.display = "block";
+      appContainer.style.display = "none";
+      container.innerHTML = "";
+      pinInput.value = "";
+    }
+
+    // Logout button event
+    logoutBtn.addEventListener("click", () => {
+      if (confirm("Are you sure you want to logout?")) {
+        logout();
+      }
+    });
+
+    pinForm.addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const pin = pinInput.value.trim();
+      if (!pin) {
+        alert("Please enter a PIN.");
+        return;
+      }
+      userPin = pin;
+      localStorage.setItem("bagOrganizerPin", userPin);
+      loginContainer.style.display = "none";
+      appContainer.style.display = "block";
+      await loadBags();
+    });
+
+    window.addEventListener("load", () => {
+      const savedPin = localStorage.getItem("bagOrganizerPin");
+      if (savedPin) {
+        userPin = savedPin;
+        loginContainer.style.display = "none";
+        appContainer.style.display = "block";
+        loadBags();
+      }
+    });
+  </script>
+</head>
+<body class="bg-gray-100 font-sans min-h-screen p-4">
+
+  <!-- PIN Login Screen -->
+  <div id="loginContainer" class="max-w-md mx-auto mt-20 p-8 bg-white rounded-lg shadow-lg">
+    <h2 class="text-3xl font-bold mb-6 text-center">Enter your PIN</h2>
+    <form id="pinForm" class="flex gap-4">
+      <input
+        id="pinInput"
+        type="text"
+        placeholder="Your PIN"
+        class="flex-grow border rounded px-3 py-2 focus:outline-none focus:ring-2 focus:ring-yellow-400"
+      />
+      <button
+        type="submit"
+        class="bg-yellow-400 text-white px-6 rounded hover:bg-yellow-500 transition"
+      >
+        Continue
+      </button>
+    </form>
+  </div>
+
+  <!-- Main app container hidden by default -->
+  <div id="appContainer" class="max-w-6xl mx-auto" style="display:none;">
+    <div class="flex justify-end mb-4">
+      <button
+        id="logoutBtn"
+        class="bg-red-500 hover:bg-red-600 text-white px-4 py-2 rounded shadow"
+        title="Logout"
+      >
+        Logout
+      </button>
+    </div>
+
+    <header class="mb-8 text-center">
+      <h1 class="text-4xl font-extrabold text-gray-800 mb-2">
+        🧳 Bag Inventory Tracker
+      </h1>
+      <div class="mt-6 flex justify-center">
+        <input
+          id="search"
+          type="text"
+          placeholder="Search bags..."
+          class="w-full max-w-md px-5 py-3 rounded-full border border-gray-300 shadow-sm focus:outline-none focus:ring-2 focus:ring-yellow-400"
+        />
+      </div>
+    </header>
+
+    <main
+      id="bag-list"
+      class="grid gap-6 sm:grid-cols-1 md:grid-cols-2 lg:grid-cols-3"
+    >
+      <!-- Cards go here -->
+    </main>
+
+    <div class="flex justify-center items-center mt-10">
+      <button
+        id="addCardBtn"
+        class="bg-yellow-400 hover:bg-yellow-500 text-white text-xl rounded-xl p-4 shadow-lg"
+      >
+        Add +
+      </button>
+    </div>
+
+    <footer class="text-center text-sm text-gray-500 mt-12">
+      © 2025 Crafted with ❤️ by YourName. All rights reserved.
+    </footer>
+  </div>
+
+  <!-- Modal -->
+  <div
+    id="modal"
+    class="fixed inset-0 bg-black bg-opacity-50 hidden items-center justify-center z-50"
+  >
+    <div
+      class="bg-white rounded-xl shadow-lg p-6 w-full max-w-md space-y-4 relative"
+    >
+      <h2 class="text-xl font-bold text-gray-800">Edit Bag</h2>
+      <label class="block"
+        >ID:
+        <input
+          type="text"
+          id="modal-id"
+          class="w-full border rounded px-3 py-2 mt-1"
+      /></label>
+      <label class="block"
+        >Title:
+        <input
+          type="text"
+          id="modal-title"
+          class="w-full border rounded px-3 py-2 mt-1"
+      /></label>
+      <label class="block"
+        >Description:
+        <textarea
+          id="modal-description"
+          class="w-full border rounded px-3 py-2 mt-1"
+        ></textarea>
+      </label>
+      <label class="block"
+        >Color:
+        <select id="modal-color" class="w-full border rounded px-3 py-2 mt-1">
+          <option value="bg-yellow-400">Yellow</option>
+          <option value="bg-blue-400">Blue</option>
+          <option value="bg-red-400">Red</option>
+          <option value="bg-green-400">Green</option>
+          <option value="bg-purple-400">Purple</option>
+          <option value="bg-pink-400">Pink</option>
+          <option value="bg-indigo-400">Indigo</option>
+          <option value="bg-rose-400">Rose</option>
+          <option value="bg-orange-400">Orange</option>
+          <option value="bg-teal-400">Teal</option>
+        </select>
+      </label>
+      <div class="flex justify-end gap-2 mt-4">
+        <button id="cancelBtn" class="px-4 py-2 rounded bg-gray-300">
+          Cancel
+        </button>
+        <button
+          id="saveBtn"
+          class="px-4 py-2 rounded bg-yellow-400 text-white font-bold"
+        >
+          Save
+        </button>
+      </div>
+    </div>
+  </div>
+
+</body>
+</html>
